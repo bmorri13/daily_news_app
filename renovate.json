@@ -67,6 +67,26 @@
       "enabled": false
     },
     {
+      "description": "Held on purpose: typescript-eslint, which eslint-config-next brings, only supports TypeScript below 6.1, and the lint crashes on 7. Lift this when it supports 7.",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<6.1"
+    },
+    {
+      "description": "Held on purpose: the database of the Checks workflow follows the live one, which is PostgreSQL 17.",
+      "matchFileNames": [
+        ".github/compose.ci.yml"
+      ],
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
       "description": "The development stack: nothing runs it, and its Supabase images are not what production uses.",
       "matchFileNames": [
         "docker-compose.yml"
