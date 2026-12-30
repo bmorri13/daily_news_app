@@ -5,6 +5,11 @@ on:
     branches:
       - master
 
+# One deploy at a time: a second merge waits for the first.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -68,5 +73,18 @@ jobs:
           # that no longer exist, including any old dev-compose containers.
           docker compose -f docker-compose.prod.yml pull
           docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
-          echo 'Deployment complete'
+
+          # The containers can start and the site still not work. Ask for the page and
+          # for something out of the database, through the frontend, as a visitor would.
+          for attempt in \$(seq 36); do
+            if curl -fsS -m 10 -o /dev/null http://127.0.0.1:3000/ &&
+               curl -fsS -m 10 -o /dev/null http://127.0.0.1:3000/api/stats; then
+              echo 'Deployment complete: the site answers'
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose -f docker-compose.prod.yml ps
+          echo '::error::The containers are up, but the site does not answer'
+          exit 1
         "
