@@ -1,0 +1,62 @@
+# Builds the images the deploy builds, starts them against a throwaway database, runs the
+# daily job with stand-ins for the feeds and Claude, and opens the site in a browser.
+# A merge to master deploys, so this is what stands between an update and the live site.
+name: Checks
+
+on:
+  pull_request:
+    # Everything the images are built from. The dependency agent counts a workflow as a
+    # check of a change only when its paths cover the files, so don't remove the filter.
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - docker-compose.prod.yml
+      - .github/compose.ci.yml
+      - .github/workflows/checks.yml
+
+# Runs the pull request's own code and its new dependencies: read-only, and no secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: Build and run the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml:.github/compose.ci.yml
+      # A database that exists only in this job.
+      DATABASE_URL: postgresql://postgres:ci@db:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - name: Build the images
+        run: docker compose build backend frontend
+      - name: Start the site, without the tunnel
+        run: docker compose up -d --wait --wait-timeout 180 backend frontend
+      # In the image that would be deployed, and into the database the site reads.
+      - name: Backend tests
+        run: |
+          docker compose exec -T -e TEST_DATABASE_URL="$DATABASE_URL" backend \
+            sh -c "pip install -q --root-user-action=ignore -r requirements-dev.txt && python -m pytest -q tests"
+      - name: Open the site in a browser
+        run: |
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:3000/
+          node frontend/e2e/site.mjs http://127.0.0.1:3000
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --tail 80

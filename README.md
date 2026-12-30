@@ -139,6 +139,25 @@ daily_news_app/
 | `/api/newsletter/latest` | GET | Get latest tl;dr sec newsletter |
 | `/api/newsletter/trigger` | POST | Fetch and process newsletter (needs `X-Admin-Token`; 404 when `ADMIN_TOKEN` is unset) |
 
+## 🔄 Updates and checks
+
+Renovate proposes package updates (`renovate.json`) and Dependabot the security fixes. An agent reads each one, merges what `.factory/risk.md` calls low risk, and undoes it when the site then fails. The rest waits for a person.
+
+On a pull request the `Checks` workflow builds the production images, starts them against a throwaway database, and:
+
+- runs the backend tests (`backend/tests`): the daily job from the feeds to the API, with a local stand-in for the feeds and Claude
+- opens the digest and the newsletter in a browser (`frontend/e2e/site.mjs`)
+
+The tests alone need no Docker, no API key and no database. They never use `DATABASE_URL`:
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
+
+A merge to `master` deploys. The deploy fails when the site does not answer afterwards.
+
 ## 📡 Configured RSS Sources
 
 ### Cyber Security

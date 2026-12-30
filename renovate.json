@@ -1,0 +1,76 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>bmorri13/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "The backend's packages come apart from the frontend's: they fail in different ways.",
+      "matchFileNames": [
+        "backend/**"
+      ],
+      "matchCategories": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "backend packages (minor and patch)"
+    },
+    {
+      "description": "What serves the API, calls Claude and talks to the database: on its own, so a small update of the rest does not wait for a review of these.",
+      "matchPackageNames": [
+        "fastapi",
+        "starlette",
+        "uvicorn",
+        "pydantic",
+        "pydantic-settings",
+        "sqlalchemy",
+        "alembic",
+        "psycopg2-binary",
+        "apscheduler",
+        "anthropic",
+        "httpx"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "API, Claude and database"
+    },
+    {
+      "description": "What draws the page comes apart from the weekly group, so the page gets looked at. eslint-config-next must match Next.js.",
+      "matchPackageNames": [
+        "next",
+        "eslint-config-next",
+        "react",
+        "react-dom",
+        "tailwindcss"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Next.js, React and Tailwind"
+    },
+    {
+      "description": "Held on purpose: Tailwind 4 is a migration, and the Node.js types follow the Node.js version in frontend/Dockerfile.",
+      "matchPackageNames": [
+        "tailwindcss",
+        "@types/node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The development stack: nothing runs it, and its Supabase images are not what production uses.",
+      "matchFileNames": [
+        "docker-compose.yml"
+      ],
+      "enabled": false
+    }
+  ]
+}

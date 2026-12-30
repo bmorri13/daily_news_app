@@ -1,0 +1,16 @@
+# Added to docker-compose.prod.yml by the Checks workflow: a throwaway database in place
+# of the hosted one. The workflow names the services it starts, so the tunnel never runs.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      - POSTGRES_PASSWORD=ci
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  backend:
+    depends_on:
+      db:
+        condition: service_healthy
