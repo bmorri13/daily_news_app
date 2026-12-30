@@ -23,13 +23,15 @@ class AIProcessor:
     def __init__(self, db: Session):
         self.db = db
         self.client = Anthropic(api_key=settings.anthropic_api_key)
-        self.model = "claude-sonnet-4-6"
+        self.model = "claude-sonnet-5-6"
         # Per-instance totals; the job logs them when it finishes.
         self.stats = {"llm_calls": 0, "llm_errors": 0, "input_tokens": 0, "output_tokens": 0}
 
-    def _call_claude(self, operation: str, prompt: str, max_tokens: int, **context):
-        """Call the Messages API and log one `llm_call` event (routed to Splunk ai_agents).
+    def _call_claude(self, operation: str, prompt: str, max_tokens: int, **context) -> str:
+        """Call the Messages API, log one `llm_call` event (routed to Splunk ai_agents)
+        and return the text of the answer. Raises when there is none.
 
+        `max_tokens` also covers the model's thinking, which can't be turned off.
         `context` identifies the item (article_id, newsletter_id); the prompt and
         response text are never logged.
         """
@@ -38,9 +40,14 @@ class AIProcessor:
         self.stats["llm_calls"] += 1
         start = time.perf_counter()
         try:
-            response = self.client.messages.create(
+            response = self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=max_tokens,
+                # Short summaries: little to think about.
+                output_config={"effort": "low"},
+                # The safety checks can decline a security story. Another model then answers.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
                 messages=[{"role": "user", "content": prompt}],
             )
         except Exception as e:
@@ -57,6 +64,19 @@ class AIProcessor:
         output_tokens = getattr(usage, "output_tokens", 0) or 0
         self.stats["input_tokens"] += input_tokens
         self.stats["output_tokens"] += output_tokens
+        text = "".join(block.text for block in response.content if block.type == "text").strip()
+        if response.stop_reason == "refusal" or not text:
+            self.stats["llm_errors"] += 1
+            reason = "refusal" if response.stop_reason == "refusal" else "empty_response"
+            category = getattr(response.stop_details, "category", None)
+            log_event(logger, "llm_call", f"Claude {operation} call gave no answer: {reason}",
+                      level=logging.WARNING, status="error",
+                      latency_ms=round((time.perf_counter() - start) * 1000),
+                      input_tokens=input_tokens, output_tokens=output_tokens,
+                      stop_reason=response.stop_reason, response_model=response.model,
+                      message_id=response.id, error_type=reason, error=category, **fields)
+            raise RuntimeError(f"No answer from Claude: {reason} ({category or response.stop_reason})")
+
         truncated = response.stop_reason == "max_tokens"
         log_event(logger, "llm_call",
                   f"Claude {operation} call hit max_tokens" if truncated else f"Claude {operation} call",
@@ -65,7 +85,7 @@ class AIProcessor:
                   input_tokens=input_tokens, output_tokens=output_tokens,
                   stop_reason=response.stop_reason, response_model=response.model,
                   message_id=response.id, **fields)
-        return response
+        return text
     
     def process_article(self, article: Article) -> Article:
         """Process a single article with AI summarization and tagging."""
@@ -101,12 +121,8 @@ Respond in JSON format only, no other text:
 }}"""
 
         try:
-            response = self._call_claude("article_summary", prompt, 500, article_id=article.id)
+            response_text = self._call_claude("article_summary", prompt, 4000, article_id=article.id)
 
-
-            # Parse the response
-            response_text = response.content[0].text.strip()
-            
             # Try to extract JSON from the response
             json_match = re.search(r'\{[\s\S]*\}', response_text)
             if json_match:
@@ -257,9 +273,8 @@ Provide an executive summary with the following structure:
 Format your response as clean, scannable bullet points. Be concise but comprehensive. Focus on information that security professionals would find most valuable."""
 
         try:
-            response = self._call_claude("newsletter_summary", prompt, 1500, newsletter_id=newsletter.id)
-
-            newsletter.executive_summary = response.content[0].text.strip()
+            newsletter.executive_summary = self._call_claude(
+                "newsletter_summary", prompt, 8000, newsletter_id=newsletter.id)
             newsletter.processed = True
 
         except Exception as e:

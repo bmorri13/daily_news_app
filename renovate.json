@@ -31,7 +31,8 @@
         "psycopg2-binary",
         "apscheduler",
         "anthropic",
-        "httpx"
+        "httpx",
+        "httpx2"
       ],
       "matchUpdateTypes": [
         "minor",

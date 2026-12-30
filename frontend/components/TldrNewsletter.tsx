@@ -35,8 +35,11 @@ function parseExecutiveSummary(summary: string): {
     const lines = trimmed.split('\n');
     const header = lines[0].replace(/^##\s*/, '').toLowerCase();
     const items = lines.slice(1)
-      .map(line => line.replace(/^[•\-\*]\s*/, '').trim())
-      .filter(line => line && !line.startsWith('##'));
+      .map(line => line.trim())
+      // Horizontal rules between sections are not items
+      .filter(line => line && !line.startsWith('##') && !/^-{3,}$/.test(line))
+      // The page adds its own bullets and numbers. Nested points become items too.
+      .map(line => line.replace(/^(?:[•\-*]|\d+\.)\s+/, ''));
 
     if (header.includes('key theme')) {
       sections.keyThemes = items;

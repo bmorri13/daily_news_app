@@ -24,8 +24,12 @@ def test_daily_fetch(client):
     log = client.get(f"/api/fetch/logs/{log_id}").json()
     assert (log["status"], log["articles_fetched"], log["articles_processed"]) == ("completed", 4, 4)
 
-    path, key, request = Internet.claude_requests[0]
-    assert (path, key, request["max_tokens"]) == ("/v1/messages", CLAUDE_KEY, 500)
+    path, headers, request = Internet.claude_requests[0]
+    assert path.split("?")[0] == "/v1/messages"
+    assert headers["Authorization"] == f"Bearer {CLAUDE_KEY}"
+    assert request["model"] == "claude-sonnet-5-6"
+    # Without the beta header the API rejects `fallbacks`.
+    assert (request["fallbacks"], headers["anthropic-beta"]) == ("default", "server-side-fallback-2026-07-01")
 
     digest = client.get("/api/digest").json()
     assert digest["total_articles"] == 4
@@ -57,3 +61,14 @@ def test_newsletter_is_summarized_and_cleaned(client):
     assert '<h2 class="issue">Issue body</h2>' in issue["content"]
     assert "https://example.com/good" in issue["content"]
     assert "steal" not in issue["content"]
+
+
+def test_a_story_claude_declines_keeps_its_title(client, monkeypatch):
+    from app.ai_processor import AIProcessor
+    from app.models import Article
+
+    monkeypatch.setattr(Internet, "claude_declines", True)
+    processor = AIProcessor(db=None)
+    story = processor.process_article(Article(id=1, title="New malware", category="cyber", content="Details."))
+    assert story.processed and story.summary == "New malware"
+    assert (processor.stats["llm_calls"], processor.stats["llm_errors"]) == (1, 1)
