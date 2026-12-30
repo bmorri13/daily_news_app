@@ -42,6 +42,7 @@ NEWSLETTER_HTML = (
 
 class Internet(BaseHTTPRequestHandler):
     claude_requests = []
+    claude_declines = False
 
     def log_message(self, *args):
         pass
@@ -72,16 +73,23 @@ class Internet(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.claude_requests.append((self.path, self.headers.get("x-api-key"), request))
+        self.claude_requests.append((self.path, self.headers, request))
         newsletter = "newsletter" in request["messages"][0]["content"]
+        # Current models think first, so the text is not the first block.
+        content = [
+            {"type": "thinking", "thinking": "", "signature": "test"},
+            {"type": "text", "text": NEWSLETTER if newsletter else json.dumps(ARTICLE)},
+        ]
         self.reply(
             json.dumps({
                 "id": "msg_test",
                 "type": "message",
                 "role": "assistant",
                 "model": request["model"],
-                "content": [{"type": "text", "text": NEWSLETTER if newsletter else json.dumps(ARTICLE)}],
-                "stop_reason": "end_turn",
+                "content": [] if self.claude_declines else content,
+                "stop_reason": "refusal" if self.claude_declines else "end_turn",
+                "stop_details": {"type": "refusal", "category": "cyber", "explanation": None}
+                if self.claude_declines else None,
                 "stop_sequence": None,
                 "usage": {"input_tokens": 10, "output_tokens": 5},
             }),
